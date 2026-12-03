@@ -1,0 +1,33 @@
+# ARQ ingestion worker: profiles datasets, generates AutoDDG descriptions, and
+# writes to MinIO + OpenSearch. Picks up jobs enqueued by the ingest Job.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      component: worker
+  template:
+    metadata:
+      labels:
+        component: worker
+    spec:
+      containers:
+        - name: worker
+          image: auctus-v2-worker   # tag set in kustomization.yaml
+          envFrom:
+            - configMapRef: { name: auctus-v2-config }
+          env:
+            - name: MINIO_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: MINIO_ACCESS_KEY } }
+            - name: MINIO_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: MINIO_SECRET_KEY } }
+            - name: PORTKEY_API_KEY
+              valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: PORTKEY_API_KEY } }
+          resources:
+            # Profiling loads whole datasets into pandas; raise the limit if
+            # large datasets get OOMKilled.
+            requests: { cpu: 500m, memory: 2Gi }
+            limits: { cpu: "2", memory: 6Gi }

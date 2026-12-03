@@ -1,0 +1,18 @@
+# Non-secret settings shared by the backend, worker and jobs (via envFrom).
+# Hostnames are the Service names defined in this directory.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: auctus-v2-config
+data:
+  PYTHONUNBUFFERED: "1"
+  OPENSEARCH_HOST: opensearch
+  OPENSEARCH_PORT: "9200"
+  MINIO_ENDPOINT: minio:9000
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  # Rank search on the AutoDDG search-focused description (the worker fills it in).
+  DEFAULT_DESCRIPTION_SOURCE: sfd
+  # The frontend calls the API same-origin via /api, so CORS is not exercised;
+  # listed anyway in case the API is ever called from the public hostname directly.
+  ALLOWED_ORIGINS: https://auctus-v2.users.hsrn.nyu.edu

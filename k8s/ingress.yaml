@@ -1,0 +1,48 @@
+# https://auctus-v2.users.hsrn.nyu.edu — HSRN's HAProxy ingress terminates TLS
+# for *.users.hsrn.nyu.edu, and by default only allows NYU network / VPN traffic.
+#
+# Two Ingress objects because the path rewrite annotation applies to a whole
+# Ingress: /api/* goes to the backend with the /api prefix stripped (backend
+# routes live at /search, /datasets, ...), everything else goes to the frontend.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: auctus-v2-api
+  annotations:
+    haproxy.org/ssl-redirect: "true"
+    haproxy.org/ssl-redirect-code: "301"
+    haproxy.org/forwarded-for: "true"
+    haproxy.org/path-rewrite: /api/(.*) /\1
+spec:
+  ingressClassName: haproxy
+  rules:
+    - host: auctus-v2.users.hsrn.nyu.edu
+      http:
+        paths:
+          - path: /api/
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port: { number: 8000 }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: auctus-v2-frontend
+  annotations:
+    haproxy.org/ssl-redirect: "true"
+    haproxy.org/ssl-redirect-code: "301"
+    haproxy.org/forwarded-for: "true"
+spec:
+  ingressClassName: haproxy
+  rules:
+    - host: auctus-v2.users.hsrn.nyu.edu
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port: { number: 80 }

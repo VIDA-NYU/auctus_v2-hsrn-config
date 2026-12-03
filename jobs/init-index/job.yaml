@@ -1,0 +1,24 @@
+# ⚠️ DESTRUCTIVE: drops and recreates the `auctus_catalog_master` index, wiping
+# every ingested dataset. Not needed on first install — the backend creates
+# missing indexes on startup. Use only to reset after a mapping change.
+#
+#   make reset-index
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: init-index
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: init-index
+          image: auctus-v2-backend
+          command: ["python3", "-m", "storage.initialize_os"]
+          envFrom:
+            - configMapRef: { name: auctus-v2-config }
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 2Gi }

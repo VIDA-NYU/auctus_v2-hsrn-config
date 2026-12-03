@@ -1,0 +1,63 @@
+# FastAPI backend. Creates the OpenSearch indexes on startup if they are missing.
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  selector:
+    component: backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      component: backend
+  template:
+    metadata:
+      labels:
+        component: backend
+    spec:
+      initContainers:
+        # The backend initializes the index at startup but only logs a warning if
+        # OpenSearch isn't up yet — so wait for it first.
+        - name: wait-for-opensearch
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - until wget -q -O /dev/null http://opensearch:9200/_cluster/health; do echo waiting for opensearch; sleep 5; done
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+      containers:
+        - name: backend
+          image: auctus-v2-backend   # tag set in kustomization.yaml
+          envFrom:
+            - configMapRef: { name: auctus-v2-config }
+          env:
+            - name: MINIO_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: MINIO_ACCESS_KEY } }
+            - name: MINIO_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: MINIO_SECRET_KEY } }
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet: { path: /, port: 8000 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: 8000 }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            # Loads torch + the embedding model in-process.
+            requests: { cpu: 250m, memory: 1536Mi }
+            limits: { cpu: "2", memory: 3Gi }
