@@ -2,13 +2,15 @@
 #
 #   kubectl apply -k k8s/
 #
-# Resources are created in your kubectl context's current namespace
-# (kubectl config set-context --current --namespace <your-namespace>).
+# Resources are created in the `auctus-v2` namespace (set below).
 #
 # Deploying a new version: change the three `newTag` values below (or run
 # `make set-tag TAG=sha-xxxxxxx`, which also updates the job kustomizations).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+
+# Keep in sync with NS in the Makefile.
+namespace: auctus-v2
 
 labels:
   - pairs:
