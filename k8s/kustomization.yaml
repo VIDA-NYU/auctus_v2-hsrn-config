@@ -29,10 +29,10 @@ resources:
 images:
   - name: auctus-v2-backend
     newName: ghcr.io/vida-nyu/auctus-v2-backend
-    newTag: sha-CHANGEME
+    newTag: sha-a1a1c33
   - name: auctus-v2-worker
     newName: ghcr.io/vida-nyu/auctus-v2-worker
-    newTag: sha-CHANGEME
+    newTag: sha-a1a1c33
   - name: auctus-v2-frontend
     newName: ghcr.io/vida-nyu/auctus-v2-frontend
-    newTag: sha-CHANGEME
+    newTag: sha-a1a1c33
