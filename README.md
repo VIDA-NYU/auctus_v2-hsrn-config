@@ -36,15 +36,16 @@ jobs/init-index   ⚠️ drop & recreate the search index
 
 ## Prerequisites
 
-- `kubectl` set up for HSRN ([get-started guide](https://k8s-docs.hsrn.nyu.edu/get-started/)),
-  with your namespace as the default:
-  `kubectl config set-context --current --namespace <your-namespace>`
+- `kubectl` set up for HSRN ([get-started guide](https://k8s-docs.hsrn.nyu.edu/get-started/))
+  with access to the **`auctus-v2`** namespace. Everything here targets that namespace
+  explicitly (`namespace:` in the kustomizations, `NS` in the Makefile), whatever your
+  kubectl context's default is. Optionally make it your default too:
+  `kubectl config set-context --current --namespace auctus-v2`
 - On the NYU network or VPN.
 - The three `auctus-v2-*` GHCR packages are **public** (GitHub → VIDA-NYU → Packages →
   package settings), or add an image pull secret.
-- The MinIO image is mirrored to GHCR (see [MinIO image](#minio-image)).
 
-Check access: `kubectl auth can-i create statefulsets` → `yes`.
+Check access: `make check` → `yes` and a (possibly empty) pod list.
 
 ## First-time install
 
@@ -90,36 +91,36 @@ Commit every tag change so this repo always reflects what is running.
 | What's running | `make status` |
 | Logs | `make logs C=backend` (or `worker`, `frontend`, `opensearch`, `minio`, `redis`) |
 | Ingest more data | `make ingest LIMIT=10` |
-| Restart a component | `kubectl rollout restart deployment/worker` |
-| Query OpenSearch directly | `kubectl port-forward svc/opensearch 9200` → `curl localhost:9200/auctus_catalog_master/_count` |
-| MinIO console | `kubectl port-forward svc/minio 9001` → http://localhost:9001 |
-| Change a setting | edit `k8s/config.yaml`, `make deploy`, then `kubectl rollout restart deployment/backend deployment/worker` |
+| Restart a component | `kubectl -n auctus-v2 rollout restart deployment/worker` |
+| Query OpenSearch directly | `kubectl -n auctus-v2 port-forward svc/opensearch 9200` → `curl localhost:9200/auctus_catalog_master/_count` |
+| MinIO console | `kubectl -n auctus-v2 port-forward svc/minio 9001` → http://localhost:9001 |
+| Change a setting | edit `k8s/config.yaml`, `make deploy`, then `kubectl -n auctus-v2 rollout restart deployment/backend deployment/worker` |
 
 ## MinIO image
 
 MinIO no longer publishes free community images (`minio/minio` on Docker Hub and Quay
-refuse pulls), so the cluster pulls a mirror:
-`ghcr.io/vida-nyu/minio:RELEASE.2025-09-07T16-13-09Z`. To (re)create the mirror from a
-machine that still has the image cached:
+refuse pulls). `k8s/minio.yaml` uses **Chainguard's build of MinIO from source**
+(`cgr.dev/chainguard/minio`, currently RELEASE.2026-11-23T00-10-37Z), pinned by digest because Chainguard's
+free tier only publishes a moving `latest` tag. The auctus_v2 compose files use the same
+digest.
+
+To update MinIO, look up the current digest and replace it in `k8s/minio.yaml` (and in
+the auctus_v2 compose files):
 
 ```bash
-docker pull --platform linux/amd64 minio/minio:RELEASE.2025-09-07T16-13-09Z  # or use a cached copy
-docker tag  minio/minio:RELEASE.2025-09-07T16-13-09Z ghcr.io/vida-nyu/minio:RELEASE.2025-09-07T16-13-09Z
-docker push ghcr.io/vida-nyu/minio:RELEASE.2025-09-07T16-13-09Z
+docker buildx imagetools inspect cgr.dev/chainguard/minio:latest   # "Digest:" line
 ```
-
-The image is frozen (no security updates). It is internal-only (no ingress), but
-replacing it with another S3-compatible server is a reasonable follow-up.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
-| `ImagePullBackOff` | GHCR package is private, tag doesn't exist (`sha-CHANGEME`?), or MinIO mirror missing |
+| `ImagePullBackOff` | GHCR package is private, or tag doesn't exist (`sha-CHANGEME`?) |
 | `exec format error` | Image built for arm64 — use the CI images (they are `linux/amd64`) |
-| Pod `Pending` | PVC can't bind (check `kubectl get pvc`) or not enough quota for the requests |
+| Pod `Pending` | PVC can't bind (check `make status`) or not enough quota for the requests |
 | Backend stuck in `Init` | Waiting for OpenSearch — check `make logs C=opensearch` |
 | OpenSearch `OOMKilled` | Raise the memory limit in `k8s/opensearch.yaml` (keep heap ≈ half of it) |
 | Worker `OOMKilled` | A large dataset — raise the worker memory limit |
 | Search works but no AutoDDG descriptions | `PORTKEY_API_KEY` missing/wrong in the Secret |
 | URL unreachable / 403 | Not on NYU network or VPN |
+| `kubectl` hangs at login | The HSRN sign-in redirects to `localhost:8000`. If the local Auctus stack is running, its backend holds that port: `docker stop auctus-backend`, sign in, then `docker start auctus-backend` |

@@ -1,7 +1,8 @@
 # MinIO holds the full dataset profiles. Internal-only (no Ingress).
 #
 # Image: MinIO no longer publishes community images to Docker Hub/Quay, so this
-# points at a mirror in VIDA-NYU's GHCR. See README "MinIO image".
+# uses Chainguard's build of MinIO from source, pinned by digest (Chainguard's
+# free tier only publishes `latest`). See README "MinIO image".
 apiVersion: v1
 kind: Service
 metadata:
@@ -38,7 +39,8 @@ spec:
         fsGroup: 1000
       containers:
         - name: minio
-          image: ghcr.io/vida-nyu/minio:RELEASE.2025-09-07T16-13-09Z
+          # MinIO RELEASE.2026-11-23T00-10-37Z
+          image: cgr.dev/chainguard/minio@sha256:33c0bd052ced5ed23feb802e08c43dc241129ceeccec4182be87fdfb7cccfcf7
           args: ["server", "/data", "--console-address", ":9001"]
           env:
             - name: MINIO_ROOT_USER
