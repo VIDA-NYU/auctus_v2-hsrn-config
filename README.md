@@ -96,6 +96,66 @@ Commit every tag change so this repo always reflects what is running.
 | MinIO console | `kubectl -n auctus-v2 port-forward svc/minio 9001` → http://localhost:9001 |
 | Change a setting | edit `k8s/config.yaml`, `make deploy`, then `kubectl -n auctus-v2 rollout restart deployment/backend deployment/worker` |
 
+## Catalog versions: trying new profiles and descriptions
+
+The data the site shows is a **catalog version**: one OpenSearch index (search
+documents) plus one MinIO bucket (the full profile of each dataset). The ingest
+pipeline writes the version called `master`. Anyone working on the profiler or
+on AutoDDG can upload their own version and point the site at it. They don't
+need to redeploy Auctus or re-run the ingest.
+
+```bash
+make versions                                          # list versions, and which one the site serves
+make export  V=master      DIR=./catalog-master        # download a version (also a backup)
+make publish V=profiler-v2 DIR=./catalog-profiler-v2   # upload a folder as a new version (not live yet)
+make use-version V=profiler-v2                         # the site now shows profiler-v2 (~30 s backend restart)
+make use-version V=master                              # back to the original
+make delete-version V=profiler-v2                      # remove a version you no longer need
+```
+
+**Typical workflow for a collaborator** (needs `kubectl` access to the `auctus-v2`
+namespace; see Prerequisites):
+
+1. `make export V=master DIR=./base` to get the current profiles as a starting point.
+2. Regenerate the profiles and/or descriptions with your improved tool and write
+   them to a new folder in the same format (below).
+3. `make publish V=<name> DIR=<folder>`. Add `REPLACE=1` to overwrite your own
+   earlier upload with the same name.
+4. `make use-version V=<name>` and look at https://auctus-v2.users.hsrn.nyu.edu.
+   Switch back with `make use-version V=master` when done.
+
+**Folder format.** It's the same JSON the worker stores in MinIO, one file per
+dataset:
+
+```
+<folder>/
+  manifest.json                  # written by export; ignored by publish
+  profiles/<dataset_id>_profile.json
+```
+
+Each profile must contain `id`, `title`, `domain` and `provider`. The file name
+must be `<id>_profile.json`. Everything else is the normal profile:
+`description`, `autoddg_description`, `autoddg_search_description`,
+`profiler_metadata`, `spatial_coverage`, `temporal_coverage`, `types`, and so on.
+`publish` checks every file first and uploads nothing if any is invalid.
+It then uploads the profiles unchanged and builds the search documents and
+embeddings from them with the app's own code, so you never write OpenSearch
+documents yourself.
+
+**Rules and notes**
+
+- Version names use lowercase letters, digits and hyphens, e.g. `profiler-v2` or
+  `autoddg-prompt-b`. They become `auctus_catalog_<name>` and `auctus-profiles-<name>`.
+- `master` can't be published to or deleted. To restore a backup, publish it
+  under a new name (e.g. `restore-2026-12-04`) and `use-version` it.
+- Everyone shares one site, so tell the team before you switch it.
+- `make deploy` doesn't change which version is served. That choice lives in the
+  `auctus-v2-active-version` ConfigMap, outside `k8s/`.
+- Only the website follows `use-version`. `make ingest` and `make reset-index`
+  always work on `master`.
+- The list of portals (`auctus_portals_metadata`) is shared by all versions.
+- Requires app images from the commit that added `catalog_versions.py` or later.
+
 ## MinIO image
 
 MinIO no longer publishes free community images (`minio/minio` on Docker Hub and Quay

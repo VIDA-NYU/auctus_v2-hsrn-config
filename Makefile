@@ -5,10 +5,11 @@
 NS ?= auctus-v2
 KUBECTL = kubectl -n $(NS)
 
-.PHONY: help check secrets deploy status set-tag ingest reset-index logs
+.PHONY: help check secrets deploy status set-tag ingest reset-index logs \
+        versions export publish use-version delete-version
 
 help:
-	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-12s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-15s %s\n", $$1, $$2}'
 
 check: ## Verify cluster login and permissions in $(NS)
 	$(KUBECTL) auth can-i create statefulsets
@@ -44,3 +45,62 @@ reset-index: ## DESTRUCTIVE: drop and recreate the search index
 
 logs: ## Tail logs of a component, e.g. make logs C=worker
 	$(KUBECTL) logs -f -l component=$(C) --tail=100
+
+# ---------------------------------------------------------------------------
+# Catalog versions
+#
+# A version is one OpenSearch index + one MinIO bucket of profiles (see
+# backend/catalog_versions.py in the app repo). The site serves the version
+# named in the auctus-v2-active-version ConfigMap (master if it doesn't exist).
+# Uploading a version and switching the site are separate steps on purpose.
+# Data is streamed as a .tar.gz through `kubectl exec` into the worker pod, which
+# has the app code and embedding model, so only kubectl is needed locally.
+# ---------------------------------------------------------------------------
+WORKER_EXEC = $(KUBECTL) exec -i deploy/worker -c worker --
+CV ?= python3 catalog_versions.py
+ACTIVE_CM = auctus-v2-active-version
+# COPYFILE_DISABLE keeps macOS tar from adding ._* metadata files.
+TAR_CREATE = COPYFILE_DISABLE=1 tar czf -
+
+define require_v
+	@echo "$(V)" | grep -Eq '^[a-z0-9][a-z0-9-]*$$' || (echo "usage: $(1)" && exit 1)
+endef
+
+versions: ## List catalog versions and the one the site serves
+	$(WORKER_EXEC) $(CV) list
+	@printf '\nActive (served by the site): '; \
+	  v=$$($(KUBECTL) get configmap $(ACTIVE_CM) -o jsonpath='{.data.CATALOG_VERSION}' 2>/dev/null); \
+	  echo "$${v:-master}"
+
+export: ## Download a version, e.g. make export V=master DIR=./catalog-master
+	$(call require_v,make export V=<version> DIR=<folder>)
+	@test -n "$(DIR)" || (echo "usage: make export V=<version> DIR=<folder>" && exit 1)
+	mkdir -p "$(DIR)"
+	$(WORKER_EXEC) $(CV) export $(V) - | tar xzf - -C "$(DIR)"
+	@echo "Saved to $(DIR)"
+
+publish: ## Upload a folder as a version, e.g. make publish V=profiler-v2 DIR=./out [REPLACE=1]
+	$(call require_v,make publish V=<version> DIR=<folder> [REPLACE=1])
+	@test -d "$(DIR)" || (echo "usage: make publish V=<version> DIR=<folder> [REPLACE=1]" && exit 1)
+	$(TAR_CREATE) -C "$(DIR)" . | $(WORKER_EXEC) $(CV) publish $(V) - $(if $(REPLACE),--replace)
+	@echo "Not live yet. To show it on the site: make use-version V=$(V)"
+
+use-version: ## Point the site at a version, e.g. make use-version V=profiler-v2 (V=master to go back)
+	$(call require_v,make use-version V=<version>)
+	$(WORKER_EXEC) $(CV) exists $(V)
+	set -- $$($(WORKER_EXEC) $(CV) names $(V)) && \
+	  $(KUBECTL) create configmap $(ACTIVE_CM) --from-literal=CATALOG_VERSION=$(V) \
+	    --from-literal=AUCTUS_INDEX_NAME=$$1 --from-literal=PROFILE_BUCKET_NAME=$$2 \
+	    --dry-run=client -o yaml \
+	  | $(KUBECTL) label --local -f - -o yaml app.kubernetes.io/part-of=auctus-v2 \
+	  | $(KUBECTL) apply -f -
+	$(KUBECTL) rollout restart deploy/backend
+	$(KUBECTL) rollout status deploy/backend --timeout=5m
+	@echo "The site now serves version '$(V)'."
+
+delete-version: ## DESTRUCTIVE: delete a version's index and profiles, e.g. make delete-version V=profiler-v2
+	$(call require_v,make delete-version V=<version>)
+	@v=$$($(KUBECTL) get configmap $(ACTIVE_CM) -o jsonpath='{.data.CATALOG_VERSION}' 2>/dev/null); \
+	  [ "$${v:-master}" != "$(V)" ] || (echo "'$(V)' is the version the site serves; switch first (make use-version V=master)" && exit 1)
+	@read -p "This deletes version '$(V)' (search index and profiles). Type the version name to continue: " a && [ "$$a" = "$(V)" ]
+	$(WORKER_EXEC) $(CV) delete $(V)

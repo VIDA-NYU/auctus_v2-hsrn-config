@@ -42,6 +42,11 @@ spec:
           image: auctus-v2-backend   # tag set in kustomization.yaml
           envFrom:
             - configMapRef: { name: auctus-v2-config }
+            # Which catalog version the site serves (AUCTUS_INDEX_NAME,
+            # PROFILE_BUCKET_NAME). Written by `make use-version` and deliberately
+            # not part of k8s/, so `make deploy` never resets it. Listed last so it
+            # overrides auctus-v2-config; when absent, the defaults (master) apply.
+            - configMapRef: { name: auctus-v2-active-version, optional: true }
           env:
             - name: MINIO_ACCESS_KEY
               valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: MINIO_ACCESS_KEY } }
