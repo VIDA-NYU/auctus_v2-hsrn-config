@@ -90,7 +90,8 @@ Commit every tag change so this repo always reflects what is running.
 |---|---|
 | What's running | `make status` |
 | Logs | `make logs C=backend` (or `worker`, `frontend`, `opensearch`, `minio`, `redis`) |
-| Ingest more data | `make ingest LIMIT=10` |
+| Ingest more data | `make ingest LIMIT=10` (capped at 3 portals × 4 datasets by `development_safeguards`) |
+| Ingest beyond the cap | `make ingest LIMIT=50 PORTALS=1 SAFEGUARDS=off` (50 datasets from NYC Open Data). Without `PORTALS`, `SAFEGUARDS=off` crawls all ~60 portals. |
 | Restart a component | `kubectl -n auctus-v2 rollout restart deployment/worker` |
 | Query OpenSearch directly | `kubectl -n auctus-v2 port-forward svc/opensearch 9200` → `curl localhost:9200/auctus_catalog_master/_count` |
 | MinIO console | `kubectl -n auctus-v2 port-forward svc/minio 9001` → http://localhost:9001 |
