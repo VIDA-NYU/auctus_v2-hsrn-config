@@ -15,4 +15,4 @@ resources:
 images:
   - name: auctus-v2-backend
     newName: ghcr.io/vida-nyu/auctus-v2-backend
-    newTag: sha-0746f01
+    newTag: sha-a3aafea
