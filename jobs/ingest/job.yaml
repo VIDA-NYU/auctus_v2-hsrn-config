@@ -1,8 +1,10 @@
 # Discovers datasets from the configured Socrata portals and enqueues one
 # ingestion task per dataset into Redis; the `worker` Deployment processes them.
-# INGEST_LIMIT = max datasets per domain (each dataset costs one LLM call).
+# INGEST_ARGS = arguments for run_pipeline_ingest.py (each dataset costs one LLM
+# call). Set it through the Makefile rather than editing it here:
 #
 #   make ingest LIMIT=1
+#   make ingest LIMIT=50 PORTALS=1 SAFEGUARDS=off
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -16,11 +18,13 @@ spec:
       containers:
         - name: ingest
           image: auctus-v2-backend
-          command: ["python3", "run_pipeline_ingest.py", "$(INGEST_LIMIT)"]
+          # Through a shell so INGEST_ARGS can hold several arguments
+          # (e.g. "50 --max-portals 1 --no-safeguards").
+          command: ["sh", "-c", "exec python3 run_pipeline_ingest.py $INGEST_ARGS"]
           envFrom:
             - configMapRef: { name: auctus-v2-config }
           env:
-            - name: INGEST_LIMIT
+            - name: INGEST_ARGS
               value: "10"
             - name: MINIO_ACCESS_KEY
               valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: MINIO_ACCESS_KEY } }
