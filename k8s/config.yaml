@@ -16,3 +16,7 @@ data:
   # The frontend calls the API same-origin via /api, so CORS is not exercised;
   # listed anyway in case the API is ever called from the public hostname directly.
   ALLOWED_ORIGINS: https://auctus-v2.users.hsrn.nyu.edu
+  # Backup LLM for natural-language queries, used only when Portkey fails
+  # (ollama.yaml). Keep the model in sync with MODEL there.
+  QUERY_FALLBACK_URL: http://ollama:11434/v1
+  QUERY_FALLBACK_MODEL: qwen2.5:7b

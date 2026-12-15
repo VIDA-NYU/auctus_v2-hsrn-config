@@ -52,6 +52,9 @@ spec:
               valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: MINIO_ACCESS_KEY } }
             - name: MINIO_SECRET_KEY
               valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: MINIO_SECRET_KEY } }
+            # For understanding natural-language search queries (api/interpret.py).
+            - name: PORTKEY_API_KEY
+              valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: PORTKEY_API_KEY } }
           ports:
             - containerPort: 8000
           readinessProbe:

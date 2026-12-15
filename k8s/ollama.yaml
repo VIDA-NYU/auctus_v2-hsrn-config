@@ -1,0 +1,115 @@
+# Ollama: the free backup LLM for understanding natural-language search
+# queries, used by the backend only when the NYU Portkey gateway fails
+# (QUERY_FALLBACK_URL in config.yaml; see api/interpret.py in the app repo).
+#
+# Runs Qwen 2.5 7B (~5 GB) on one GPU, about 1 s per query. The model is
+# downloaded into the volume on first start (a few minutes) and kept there.
+# The pod is ready once the model is available; until then the backend
+# searches queries as typed if Portkey fails.
+#
+# To change the model, change MODEL here and QUERY_FALLBACK_MODEL in config.yaml.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+spec:
+  selector:
+    component: ollama
+  ports:
+    - name: http
+      port: 11434
+      targetPort: 11434
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ollama-models
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: csi-rbd-3-ssd-sc
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+spec:
+  replicas: 1
+  # The model volume can be mounted by one pod at a time.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      component: ollama
+  template:
+    metadata:
+      labels:
+        component: ollama
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      # GPU nodes only accept pods that tolerate this taint.
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  # Recent Ollama releases may no longer support these older
+                  # (Pascal) GPUs and would fall back to the much slower CPU.
+                  - key: nvidia.com/gpu.product
+                    operator: NotIn
+                    values: [Tesla-P40, Tesla-P100-PCIE-12GB]
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.40.22
+          command: ["/bin/sh", "-c"]
+          # Start the server, download the model if it isn't in the volume yet,
+          # then keep serving.
+          args:
+            - |
+              ollama serve &
+              server=$!
+              until ollama list >/dev/null 2>&1; do sleep 1; done
+              ollama pull "$MODEL"
+              wait "$server"
+          env:
+            - name: MODEL
+              value: qwen2.5:7b
+            - name: HOME
+              value: /models
+            - name: OLLAMA_MODELS
+              value: /models/models
+            - name: OLLAMA_HOST
+              value: 0.0.0.0:11434
+            # Keep the model loaded, so a query never waits for it to load.
+            - name: OLLAMA_KEEP_ALIVE
+              value: "-1"
+          ports:
+            - containerPort: 11434
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "ollama list | grep -q \"$MODEL\""]
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          livenessProbe:
+            tcpSocket: { port: 11434 }
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+            requests: { cpu: "1", memory: 8Gi, nvidia.com/gpu: 1 }
+            limits: { cpu: "4", memory: 16Gi, nvidia.com/gpu: 1 }
+          volumeMounts:
+            - name: models
+              mountPath: /models
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: ollama-models
