@@ -20,6 +20,8 @@ worker      ARQ ingestion worker (profiling + AutoDDG descriptions)
 opensearch  search index           StatefulSet, 20Gi SSD volume
 minio       dataset profiles       StatefulSet, 50Gi HDD volume
 redis       ingestion job queue    no volume
+ollama      backup LLM (Qwen 2.5 7B) for natural-language queries when Portkey fails;
+            1 GPU, 20Gi SSD volume for the model
 
 jobs/ingest       enqueue datasets for the worker to ingest
 jobs/init-index   ⚠️ drop & recreate the search index
@@ -89,7 +91,7 @@ Commit every tag change so this repo always reflects what is running.
 | Task | Command |
 |---|---|
 | What's running | `make status` |
-| Logs | `make logs C=backend` (or `worker`, `frontend`, `opensearch`, `minio`, `redis`) |
+| Logs | `make logs C=backend` (or `worker`, `frontend`, `opensearch`, `minio`, `redis`, `ollama`) |
 | Ingest more data | `make ingest LIMIT=10` (capped at 3 portals × 4 datasets by `development_safeguards`) |
 | Ingest beyond the cap | `make ingest LIMIT=50 PORTALS=1 SAFEGUARDS=off` (50 datasets from NYC Open Data). Without `PORTALS`, `SAFEGUARDS=off` crawls all ~60 portals. |
 | Restart a component | `kubectl -n auctus-v2 rollout restart deployment/worker` |

@@ -24,6 +24,7 @@ resources:
   - backend.yaml
   - worker.yaml
   - frontend.yaml
+  - ollama.yaml
   - ingress.yaml
 
 images:
