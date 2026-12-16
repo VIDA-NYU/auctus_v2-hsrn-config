@@ -6,6 +6,7 @@
 #   make ingest LIMIT=1
 #   make ingest LIMIT=50 PORTALS=1 SAFEGUARDS=off
 #   make ingest LIMIT=20 PORTALS=1 SAFEGUARDS=off FULL=on   # profile every row
+#   make ingest LIMIT=3000 PORTALS=1 SAFEGUARDS=off FULL=on MAXSIZE=1   # all NYC tables under 1 GB
 apiVersion: batch/v1
 kind: Job
 metadata:

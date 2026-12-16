@@ -37,10 +37,10 @@ spec:
               valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: PORTKEY_API_KEY } }
           resources:
             # Per pod. Profiling a whole multi-GB dataset (`make ingest FULL=on`)
-            # needs several GB: 6Gi was OOMKilled with two 3-7M-row NYC tables in
-            # one pod. Raise it if a worker gets OOMKilled.
+            # needs several GB, more for the largest: 24Gi was OOMKilled on 311
+            # Service Requests (16.7 GB CSV). Raise it if a worker gets OOMKilled.
             requests: { cpu: 500m, memory: 4Gi, ephemeral-storage: 1Gi }
-            limits: { cpu: "2", memory: 24Gi, ephemeral-storage: 60Gi }
+            limits: { cpu: "2", memory: 64Gi, ephemeral-storage: 60Gi }
           volumeMounts:
             - name: tmp
               mountPath: /tmp
