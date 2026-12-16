@@ -95,6 +95,7 @@ Commit every tag change so this repo always reflects what is running.
 | Ingest more data | `make ingest LIMIT=10` (capped at 3 portals × 4 datasets by `development_safeguards`) |
 | Ingest beyond the cap | `make ingest LIMIT=50 PORTALS=1 SAFEGUARDS=off` (50 datasets from NYC Open Data). Without `PORTALS`, `SAFEGUARDS=off` crawls all ~60 portals. |
 | Profile every row | `make ingest LIMIT=20 PORTALS=1 SAFEGUARDS=off FULL=on`: downloads and profiles each whole dataset instead of a 500-row sample, and re-profiles datasets indexed from a sample. Much slower; off unless `FULL=on`. Downloads go to the worker's `/tmp` volume (50Gi, `k8s/worker.yaml`). |
+| Small datasets first | `make ingest LIMIT=3000 PORTALS=1 SAFEGUARDS=off FULL=on MAXSIZE=1`: every NYC table (~2,400) estimated under 1 GB, profiled in full, smallest first. Run it again without `MAXSIZE` later to add the big ones; datasets already indexed are skipped. |
 | Restart a component | `kubectl -n auctus-v2 rollout restart deployment/worker` |
 | Query OpenSearch directly | `kubectl -n auctus-v2 port-forward svc/opensearch 9200` → `curl localhost:9200/auctus_catalog_master/_count` |
 | MinIO console | `kubectl -n auctus-v2 port-forward svc/minio 9001` → http://localhost:9001 |

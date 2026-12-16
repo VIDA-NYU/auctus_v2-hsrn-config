@@ -37,17 +37,23 @@ set-tag: ## Set the image tag everywhere, e.g. make set-tag TAG=sha-1a2b3c4
 #            (otherwise it caps runs at 3 portals x 4 datasets)
 # FULL       on = download and profile every row of each dataset (--full-dataset),
 #            and re-profile datasets indexed from a sample. Off by default: much
-#            slower, so it has to be asked for on each run.
+#            slower, so it has to be asked for on each run. Full runs queue the
+#            smallest datasets first.
+# MAXSIZE    with FULL=on: leave out datasets estimated above MAXSIZE GB
+#            (--max-size-gb), for a later run without it, e.g. MAXSIZE=1
 LIMIT ?= 10
-INGEST_ARGS = $(LIMIT)$(if $(PORTALS), --max-portals $(PORTALS))$(if $(filter off,$(SAFEGUARDS)), --no-safeguards)$(if $(filter on,$(FULL)), --full-dataset)
-ingest: ## Run ingestion, e.g. make ingest LIMIT=1, or LIMIT=50 PORTALS=1 SAFEGUARDS=off [FULL=on]
+INGEST_ARGS = $(LIMIT)$(if $(PORTALS), --max-portals $(PORTALS))$(if $(filter off,$(SAFEGUARDS)), --no-safeguards)$(if $(filter on,$(FULL)), --full-dataset)$(if $(MAXSIZE), --max-size-gb $(MAXSIZE))
+ingest: ## Run ingestion, e.g. make ingest LIMIT=1, or LIMIT=50 PORTALS=1 SAFEGUARDS=off [FULL=on [MAXSIZE=1]]
 	@echo "$(LIMIT)" | grep -Eq '^[1-9][0-9]*$$' || (echo "LIMIT must be a positive number" && exit 1)
 	@test -z "$(PORTALS)" || echo "$(PORTALS)" | grep -Eq '^[1-9][0-9]*$$' || (echo "PORTALS must be a positive number" && exit 1)
 	@test -z "$(SAFEGUARDS)" || [ "$(SAFEGUARDS)" = off ] || [ "$(SAFEGUARDS)" = on ] || (echo "SAFEGUARDS must be on or off" && exit 1)
 	@test -z "$(FULL)" || [ "$(FULL)" = off ] || [ "$(FULL)" = on ] || (echo "FULL must be on or off" && exit 1)
+	@test -z "$(MAXSIZE)" || echo "$(MAXSIZE)" | grep -Eq '^[0-9]+([.][0-9]+)?$$' || (echo "MAXSIZE must be a number of GB, e.g. 1 or 0.5" && exit 1)
+	@test -z "$(MAXSIZE)" || [ "$(FULL)" = on ] || (echo "MAXSIZE needs FULL=on" && exit 1)
 	-$(KUBECTL) delete job ingest --ignore-not-found
 	kubectl kustomize jobs/ingest | sed -E 's/^( +value: )"10"$$/\1"$(INGEST_ARGS)"/' | $(KUBECTL) apply -f -
-	$(KUBECTL) wait --for=condition=complete job/ingest --timeout=30m && $(KUBECTL) logs job/ingest --tail=20
+	@# Queuing a whole portal (LIMIT=3000) takes a while: full runs first estimate every dataset's size.
+	$(KUBECTL) wait --for=condition=complete job/ingest --timeout=2h && $(KUBECTL) logs job/ingest --tail=20
 
 reset-index: ## DESTRUCTIVE: drop and recreate the search index
 	@read -p "This wipes all ingested datasets. Type 'reset' to continue: " a && [ "$$a" = reset ]
