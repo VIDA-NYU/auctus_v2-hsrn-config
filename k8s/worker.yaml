@@ -20,6 +20,11 @@ spec:
           envFrom:
             - configMapRef: { name: auctus-v2-config }
           env:
+            # Datasets processed at once (the worker's default is 4). Two keeps
+            # full-dataset runs (FULL=on) within the /tmp volume below: the largest
+            # NYC tables are 5-15 GB each.
+            - name: ARQ_MAX_JOBS
+              value: "2"
             - name: MINIO_ACCESS_KEY
               valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: MINIO_ACCESS_KEY } }
             - name: MINIO_SECRET_KEY
@@ -27,7 +32,20 @@ spec:
             - name: PORTKEY_API_KEY
               valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: PORTKEY_API_KEY } }
           resources:
-            # Profiling loads whole datasets into pandas; raise the limit if
-            # large datasets get OOMKilled.
-            requests: { cpu: 500m, memory: 2Gi }
-            limits: { cpu: "2", memory: 6Gi }
+            # The profiler streams statistics over the downloaded file and keeps
+            # at most a 256 MB random sample in memory per dataset (up to
+            # ARQ_MAX_JOBS at once); raise the limit if the worker gets OOMKilled.
+            requests: { cpu: 500m, memory: 2Gi, ephemeral-storage: 1Gi }
+            limits: { cpu: "2", memory: 6Gi, ephemeral-storage: 60Gi }
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Each dataset is downloaded to /tmp, profiled, then deleted. With
+        # `make ingest FULL=on` whole datasets are downloaded (some NYC tables are
+        # several GB), up to ARQ_MAX_JOBS at once. A volume with a size limit
+        # keeps that off the node's root disk, and files left by a crashed job
+        # are wiped when the pod is recreated. Past the limit the pod is evicted.
+        - name: tmp
+          emptyDir:
+            sizeLimit: 50Gi
