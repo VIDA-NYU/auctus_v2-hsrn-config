@@ -5,7 +5,11 @@ kind: Deployment
 metadata:
   name: worker
 spec:
-  replicas: 1
+  # Three pods, one dataset each (ARQ_MAX_JOBS below), all reading the same
+  # Redis queue. Each big dataset gets its own memory, CPU and /tmp, a pod that
+  # is OOMKilled loses only its own job, and small datasets keep flowing unless
+  # all three pods are busy with big ones.
+  replicas: 3
   selector:
     matchLabels:
       component: worker
@@ -20,11 +24,11 @@ spec:
           envFrom:
             - configMapRef: { name: auctus-v2-config }
           env:
-            # Datasets processed at once (the worker's default is 4). Two keeps
-            # full-dataset runs (FULL=on) within the /tmp volume below: the largest
-            # NYC tables are 5-15 GB each.
+            # Datasets each pod processes at once (the worker's default is 4).
+            # One per pod: concurrency comes from replicas, so a crash or a full
+            # /tmp affects a single dataset. The largest NYC tables are 5-15 GB.
             - name: ARQ_MAX_JOBS
-              value: "2"
+              value: "1"
             - name: MINIO_ACCESS_KEY
               valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: MINIO_ACCESS_KEY } }
             - name: MINIO_SECRET_KEY
@@ -32,19 +36,19 @@ spec:
             - name: PORTKEY_API_KEY
               valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: PORTKEY_API_KEY } }
           resources:
-            # The profiler streams statistics over the downloaded file and keeps
-            # at most a 256 MB random sample in memory per dataset (up to
-            # ARQ_MAX_JOBS at once); raise the limit if the worker gets OOMKilled.
-            requests: { cpu: 500m, memory: 2Gi, ephemeral-storage: 1Gi }
-            limits: { cpu: "2", memory: 6Gi, ephemeral-storage: 60Gi }
+            # Per pod. Profiling a whole multi-GB dataset (`make ingest FULL=on`)
+            # needs several GB: 6Gi was OOMKilled with two 3-7M-row NYC tables in
+            # one pod. Raise it if a worker gets OOMKilled.
+            requests: { cpu: 500m, memory: 4Gi, ephemeral-storage: 1Gi }
+            limits: { cpu: "2", memory: 24Gi, ephemeral-storage: 60Gi }
           volumeMounts:
             - name: tmp
               mountPath: /tmp
       volumes:
         # Each dataset is downloaded to /tmp, profiled, then deleted. With
         # `make ingest FULL=on` whole datasets are downloaded (some NYC tables are
-        # several GB), up to ARQ_MAX_JOBS at once. A volume with a size limit
-        # keeps that off the node's root disk, and files left by a crashed job
+        # several GB). Each pod has its own volume. The size limit keeps
+        # downloads off the node's root disk, and files left by a crashed job
         # are wiped when the pod is recreated. Past the limit the pod is evicted.
         - name: tmp
           emptyDir:
