@@ -35,12 +35,16 @@ set-tag: ## Set the image tag everywhere, e.g. make set-tag TAG=sha-1a2b3c4
 # PORTALS    max portals per provider, in registry order (NYC Open Data first)
 # SAFEGUARDS off = ignore development_safeguards in config.json for this run
 #            (otherwise it caps runs at 3 portals x 4 datasets)
+# FULL       on = download and profile every row of each dataset (--full-dataset),
+#            and re-profile datasets indexed from a sample. Off by default: much
+#            slower, so it has to be asked for on each run.
 LIMIT ?= 10
-INGEST_ARGS = $(LIMIT)$(if $(PORTALS), --max-portals $(PORTALS))$(if $(filter off,$(SAFEGUARDS)), --no-safeguards)
-ingest: ## Run ingestion, e.g. make ingest LIMIT=1, or LIMIT=50 PORTALS=1 SAFEGUARDS=off
+INGEST_ARGS = $(LIMIT)$(if $(PORTALS), --max-portals $(PORTALS))$(if $(filter off,$(SAFEGUARDS)), --no-safeguards)$(if $(filter on,$(FULL)), --full-dataset)
+ingest: ## Run ingestion, e.g. make ingest LIMIT=1, or LIMIT=50 PORTALS=1 SAFEGUARDS=off [FULL=on]
 	@echo "$(LIMIT)" | grep -Eq '^[1-9][0-9]*$$' || (echo "LIMIT must be a positive number" && exit 1)
 	@test -z "$(PORTALS)" || echo "$(PORTALS)" | grep -Eq '^[1-9][0-9]*$$' || (echo "PORTALS must be a positive number" && exit 1)
 	@test -z "$(SAFEGUARDS)" || [ "$(SAFEGUARDS)" = off ] || [ "$(SAFEGUARDS)" = on ] || (echo "SAFEGUARDS must be on or off" && exit 1)
+	@test -z "$(FULL)" || [ "$(FULL)" = off ] || [ "$(FULL)" = on ] || (echo "FULL must be on or off" && exit 1)
 	-$(KUBECTL) delete job ingest --ignore-not-found
 	kubectl kustomize jobs/ingest | sed -E 's/^( +value: )"10"$$/\1"$(INGEST_ARGS)"/' | $(KUBECTL) apply -f -
 	$(KUBECTL) wait --for=condition=complete job/ingest --timeout=30m && $(KUBECTL) logs job/ingest --tail=20

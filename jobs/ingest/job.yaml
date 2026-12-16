@@ -5,6 +5,7 @@
 #
 #   make ingest LIMIT=1
 #   make ingest LIMIT=50 PORTALS=1 SAFEGUARDS=off
+#   make ingest LIMIT=20 PORTALS=1 SAFEGUARDS=off FULL=on   # profile every row
 apiVersion: batch/v1
 kind: Job
 metadata:
