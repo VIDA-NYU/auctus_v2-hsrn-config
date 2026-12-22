@@ -5,7 +5,7 @@
 NS ?= auctus-v2
 KUBECTL = kubectl -n $(NS)
 
-.PHONY: help check secrets deploy status set-tag ingest reset-index logs \
+.PHONY: help check secrets deploy status set-tag ingest stratyper reset-index logs \
         versions export publish use-version delete-version
 
 help:
@@ -54,6 +54,14 @@ ingest: ## Run ingestion, e.g. make ingest LIMIT=1, or LIMIT=50 PORTALS=1 SAFEGU
 	kubectl kustomize jobs/ingest | sed -E 's/^( +value: )"10"$$/\1"$(INGEST_ARGS)"/' | $(KUBECTL) apply -f -
 	@# Queuing a whole portal (LIMIT=3000) takes a while: full runs first estimate every dataset's size.
 	$(KUBECTL) wait --for=condition=complete job/ingest --timeout=2h && $(KUBECTL) logs job/ingest --tail=20
+
+stratyper: ## Find the semantic types of columns of all datasets (hours; settings in jobs/stratyper/job.yaml)
+	@# A previous run's Job is replaced; its volume (stratyper-work) is kept, so a
+	@# run that stopped continues and a finished one starts afresh.
+	-$(KUBECTL) delete job stratyper --ignore-not-found
+	$(KUBECTL) apply -k jobs/stratyper
+	@echo "StraTyper started. It runs for hours and applies the types when done."
+	@echo "Follow it with: make logs C=stratyper"
 
 reset-index: ## DESTRUCTIVE: drop and recreate the search index
 	@read -p "This wipes all ingested datasets. Type 'reset' to continue: " a && [ "$$a" = reset ]

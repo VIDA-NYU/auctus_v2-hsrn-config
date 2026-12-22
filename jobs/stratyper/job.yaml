@@ -1,0 +1,87 @@
+# StraTyper: finds the semantic types of columns (e.g. "Borough", "BBL") across
+# every dataset in the index, then applies them to the index, replacing the
+# previous run (run_stratyper.py and column_types.py in the app repo). Search
+# then filters by them ("Semantic Types" on the results page).
+#
+#   make stratyper          # start it; then: make logs C=stratyper
+#
+# It takes hours for thousands of datasets: StraTyper sends one LLM request at
+# a time (Gemini through the NYU Portkey gateway). Datasets indexed while it
+# runs get their types at the next run; the worker keeps the types of datasets
+# it indexes again meanwhile.
+#
+# The settings below are the ones to tune: edit them here and run
+# `make stratyper` again. If the pod stops, the Job retries it and it continues
+# from the results saved in the stratyper-work volume.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: stratyper-work
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: csi-rbd-3-ssd-sc
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: stratyper
+spec:
+  backoffLimit: 2
+  # A safety stop; a full run is expected to take well under a day.
+  activeDeadlineSeconds: 172800
+  ttlSecondsAfterFinished: 604800
+  template:
+    metadata:
+      labels:
+        component: stratyper
+    spec:
+      restartPolicy: Never
+      securityContext:
+        # The image's user (appuser), so it can write to the volume.
+        fsGroup: 10001
+      containers:
+        - name: stratyper
+          image: auctus-v2-worker   # has StraTyper; tag set in kustomization.yaml
+          command: ["python3", "run_stratyper.py"]
+          envFrom:
+            - configMapRef: { name: auctus-v2-config }
+          env:
+            # The LLM, through the NYU Portkey gateway (the key below).
+            - name: STRATYPER_PROVIDER
+              value: portkey
+            - name: STRATYPER_MODEL
+              value: "@vertexai/gemini-2.5-flash"
+            # Gemini without "thinking": the same short answers, 2-5 times faster.
+            - name: STRATYPER_LLM_OPTIONS
+              value: '{"thinking": {"type": "enabled", "budget_tokens": 0}}'
+            # How similar columns must be (by name and by values, 0-1) to be
+            # grouped and get the same type. Higher: stricter, smaller groups,
+            # fewer columns with a type; lower: more columns, more mixed types.
+            - name: STRATYPER_THRESHOLD
+              value: "0.75"
+            # Columns a group needs to get a type.
+            - name: STRATYPER_MIN_CLUSTER_SIZE
+              value: "2"
+            - name: STRATYPER_WORK_DIR
+              value: /work
+            - name: MINIO_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: MINIO_ACCESS_KEY } }
+            - name: MINIO_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: MINIO_SECRET_KEY } }
+            - name: PORTKEY_API_KEY
+              valueFrom: { secretKeyRef: { name: auctus-v2-secrets, key: PORTKEY_API_KEY } }
+          resources:
+            # The column embeddings of every dataset are computed on CPU and
+            # held in memory (tens of thousands of columns).
+            requests: { cpu: "1", memory: 4Gi }
+            limits: { cpu: "4", memory: 12Gi }
+          volumeMounts:
+            - name: work
+              mountPath: /work
+      volumes:
+        - name: work
+          persistentVolumeClaim:
+            claimName: stratyper-work
