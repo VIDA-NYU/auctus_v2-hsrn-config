@@ -24,6 +24,8 @@ ollama      backup LLM (Qwen 2.5 7B) for natural-language queries when Portkey f
             1 GPU, 20Gi SSD volume for the model
 
 jobs/ingest       enqueue datasets for the worker to ingest
+jobs/stratyper    find the semantic types of columns of all datasets (StraTyper, Gemini via Portkey);
+                  work volume stratyper-work (10Gi)
 jobs/init-index   ⚠️ drop & recreate the search index
 ```
 
@@ -96,6 +98,7 @@ Commit every tag change so this repo always reflects what is running.
 | Ingest beyond the cap | `make ingest LIMIT=50 PORTALS=1 SAFEGUARDS=off` (50 datasets from NYC Open Data). Without `PORTALS`, `SAFEGUARDS=off` crawls all ~60 portals. |
 | Profile every row | `make ingest LIMIT=20 PORTALS=1 SAFEGUARDS=off FULL=on`: downloads and profiles each whole dataset instead of a 500-row sample, and re-profiles datasets indexed from a sample. Much slower; off unless `FULL=on`. Downloads go to the worker's `/tmp` volume (50Gi, `k8s/worker.yaml`). |
 | Small datasets first | `make ingest LIMIT=3000 PORTALS=1 SAFEGUARDS=off FULL=on MAXSIZE=1`: every NYC table (~2,400) estimated under 1 GB, profiled in full, smallest first. Run it again without `MAXSIZE` later to add the big ones; datasets already indexed are skipped. |
+| Semantic types of columns | `make stratyper`, then `make logs C=stratyper`: runs StraTyper on every dataset in the index (hours: one LLM request at a time) and applies the types when done, replacing the previous run. Settings to tune (LLM, grouping threshold) are in `jobs/stratyper/job.yaml`. If the pod stops, the Job retries and continues from the saved results. |
 | Restart a component | `kubectl -n auctus-v2 rollout restart deployment/worker` |
 | Query OpenSearch directly | `kubectl -n auctus-v2 port-forward svc/opensearch 9200` → `curl localhost:9200/auctus_catalog_master/_count` |
 | MinIO console | `kubectl -n auctus-v2 port-forward svc/minio 9001` → http://localhost:9001 |

@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Keep in sync with NS in the Makefile.
+namespace: auctus-v2
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: auctus-v2
+
+resources:
+  - job.yaml
+
+# Keep in sync with k8s/kustomization.yaml (`make set-tag` updates both).
+images:
+  - name: auctus-v2-worker
+    newName: ghcr.io/vida-nyu/auctus-v2-worker
+    newTag: sha-26051f9
