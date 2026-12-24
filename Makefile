@@ -6,7 +6,7 @@ NS ?= auctus-v2
 KUBECTL = kubectl -n $(NS)
 
 .PHONY: help check secrets deploy status set-tag ingest stratyper reset-index logs \
-        versions export publish use-version delete-version
+        versions export publish use-version delete-version download-catalog
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -71,6 +71,17 @@ reset-index: ## DESTRUCTIVE: drop and recreate the search index
 
 logs: ## Tail logs of a component, e.g. make logs C=worker
 	$(KUBECTL) logs -f -l component=$(C) --tail=100
+
+# The whole catalog the site shows (search documents with their embeddings,
+# profiles, semantic types, portals), as one .tar.gz, to load into a local
+# Auctus with backend/catalog_snapshot.py (see the app's Contributing page).
+# Read-only on the cluster. Written to FILE.part first, so a failed download
+# never leaves a truncated FILE.
+FILE ?= auctus-catalog.tar.gz
+download-catalog: ## Download the catalog to load locally, e.g. make download-catalog [FILE=auctus-catalog.tar.gz]
+	$(KUBECTL) exec -i deploy/worker -c worker -- python3 catalog_snapshot.py dump - > "$(FILE).part"
+	mv "$(FILE).part" "$(FILE)"
+	@echo "Saved to $(FILE). Load it locally: docker exec -i auctus-backend python3 catalog_snapshot.py load - < $(FILE)"
 
 # ---------------------------------------------------------------------------
 # Catalog versions
