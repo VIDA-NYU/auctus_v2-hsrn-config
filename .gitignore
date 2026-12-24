@@ -1,3 +1,6 @@
 secrets.env
 *.local.yaml
 .DS_Store
+# Catalog snapshots from make download-catalog
+*.tar.gz
+*.tar.gz.part
